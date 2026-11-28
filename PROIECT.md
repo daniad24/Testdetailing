@@ -614,12 +614,15 @@ contractul de împrumut fără girant, așa cum ai trimis Anexa 1.**
 
 ### Două lucruri tehnice de făcut
 
-1. **Merge în `main`.** Modificările sunt pe `claude/project-pdf-logo-k06v0k` și
-   nu ajung pe site până la merge:
-   https://github.com/daniad24/Testdetailing/compare/main...claude/project-pdf-logo-k06v0k
+1. **Mută sursa GitHub Pages pe `main`.** Acum publică direct din branch-ul de
+   lucru `claude/project-pdf-logo-k06v0k`. Asta are două urmări:
+   - **orice push pe branch ajunge pe site într-un minut**, fără nicio verificare
+     și fără merge (verificat pe 28.11.2026: fișiere care există doar pe branch
+     sunt servite de `sanitas.husanudaniel.ro`);
+   - dacă branch-ul e șters vreodată, **site-ul moare**.
 
-2. **Mută sursa GitHub Pages pe `main`.** Acum publică din branch-ul de lucru —
-   dacă branch-ul e șters vreodată, **site-ul moare**.
+2. **Merge în `main`**, ca `main` să conțină ce e de fapt publicat:
+   https://github.com/daniad24/Testdetailing/compare/main...claude/project-pdf-logo-k06v0k
 
 ---
 
@@ -732,6 +735,8 @@ nu cu impresii. Ce am găsit și ce am schimbat:
 5. **PDF-ul cu CNP și IBAN pleacă pe e-mail necriptat de la un capăt la altul.**
    E practica obișnuită, dar e o decizie de asumat. Alternativa ar fi un link de
    descărcare cu expirare.
-6. **Pages publică tot din branch-ul de lucru**, iar modificările ajung pe site
-   doar după merge în `main`.
+6. **Pages publică direct din branch-ul de lucru**: orice push ajunge pe site
+   într-un minut, fără merge. Această revizie este deci deja publică — inclusiv
+   nota de informare cu rubricile „[de completat]”. Vezi 14, „Două lucruri
+   tehnice de făcut”.
 
