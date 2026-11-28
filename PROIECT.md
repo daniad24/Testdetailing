@@ -4,7 +4,7 @@ Tot ce s-a construit, tot ce s-a decis și de ce, tot ce s-a reparat și tot ce 
 rămas deschis. `README.md` este manualul tehnic (cum pornești, cum personalizezi);
 documentul de față este istoricul și raționamentul din spatele fiecărei decizii.
 
-**Ultima actualizare:** 20 octombrie 2026 · commit `190730f`
+**Ultima actualizare:** 28 noiembrie 2026 — vezi secțiunea 16 pentru revizia de securitate, legalitate și uzabilitate
 
 ---
 
@@ -290,7 +290,7 @@ Comparate rubrică cu rubrică cu **Anexa 1 — Angajament girant (fideiusor)**:
 | Telefon | 10 cifre, acceptă și `+40…` și îl normalizează |
 | Salariu net de bază | între 100 și 100.000 lei; acceptă `3500`, `3.500`, `3 500` |
 | Unitate, sediu, funcție | obligatorii; secția și marca opționale |
-| Acord GDPR | obligatoriu |
+| Confirmarea notei de informare | obligatorie (nu este „consimțământ” — vezi 16.2) |
 | CNP girant | în plus: trebuie să difere de al solicitantului |
 
 Câmpul devine **verde** la confirmare, **roșu cu mesaj explicativ** la eroare.
@@ -627,11 +627,111 @@ contractul de împrumut fără girant, așa cum ai trimis Anexa 1.**
 
 | Vrei să schimbi | Fișier |
 |---|---|
-| Sumele, perioada maximă, dobânda | `assets/js/loan-math.js` |
-| Pragul de îndatorare (`COMFORT_RATIO`) | `assets/js/loan-math.js` |
+| Sumele, perioada, dobânda, pragul pentru girant | `assets/js/config.js` |
+| Datele societății (antet PDF, subsol, e-mailuri) | `assets/js/config.js` |
 | Textele formularului | `index.html` |
 | Mesajele de validare | `assets/js/validation.js` |
-| Datele de contact din antetul PDF | obiectul `ORG` din `assets/js/pdf-doc.js` |
 | Textele declarațiilor din PDF | secțiunea „DECLARAȚII" din `assets/js/pdf-doc.js` |
 | Regulile de acord pentru sumele în litere | `assets/js/numbers-ro.js` |
 | Adresa de e-mail a societății | `CAR_INBOX` în `server/.env` |
+
+---
+
+## 16. Revizia din 28 noiembrie 2026
+
+Cerința: site-ul să fie cât mai ușor pentru administrator, cât mai corect legal,
+cât mai sigur și cât mai plăcut pentru client. Am început cu o revizie a codului,
+nu cu impresii. Ce am găsit și ce am schimbat:
+
+### 16.1 Securitate
+
+| Ce am găsit | De ce conta | Ce am făcut |
+|---|---|---|
+| Serverul primea PDF-ul de la browser și îl trimitea mai departe | Datele puteau spune 1.000 lei, iar PDF-ul 5.000; mai rău, orice fișier putea fi expediat către orice adresă, cu numele societății pe el | Browserul trimite doar datele (~1 KB). Serverul generează PDF-ul din ce a validat |
+| Nicio limită de cereri | Un script putea trimite mii de e-mailuri prin serverul societății | Limită pe adresă IP, plafon orar total, verificarea originii, câmp-capcană pentru roboți |
+| Numărul de înregistrare era ales de browser | Putea fi falsificat sau dublat | Îl dă serverul: data și ora României + 3 caractere aleatoare |
+| Niciun antet de securitate | Pagina putea fi încadrată în alt site; un script injectat ar fi rulat nestingherit | Politică strictă de conținut (doar resurse proprii), `X-Frame-Options`, `nosniff`, `Referrer-Policy`, HSTS |
+| Numele și e-mailul solicitantului în jurnalul serverului | Date personale în fișiere de log | În jurnal intră doar numărul cererii |
+| 4 vulnerabilități cunoscute în dependențe (una critică, în `proxy-addr`) | Cea critică permitea falsificarea adresei IP — exact pe ce se sprijină limita de cereri | Actualizate; `npm audit` raportează 0 |
+| O adresă URL malformată producea eroare 500 cu detalii | Scurgere de informații despre server | Răspuns 400 scurt; erorile nu mai expun nimic |
+| SMTP putea cădea pe conexiune necriptată | Cererile conțin CNP și IBAN | TLS obligatoriu |
+
+### 16.2 Legalitate
+
+- **Lipsea cu totul nota de informare.** Am scris `confidentialitate.html`
+  (art. 13 și 14 GDPR): operator, date, scopuri și temeiuri, girant, destinatari,
+  păstrare, drepturi, ANSPDCP, ce rămâne în browser.
+- **„Sunt de acord cu prelucrarea datelor” era temeiul greșit.** Un consimțământ
+  fără de care cererea nu poate fi depusă nu este liber, deci nu este valabil.
+  Temeiul real este pregătirea contractului (art. 6 alin. (1) lit. b)). Bifa
+  confirmă acum citirea notei.
+- **Datele girantului** sunt ale altei persoane: solicitantul declară că girantul
+  a fost informat și este de acord.
+- **DAE** (12,68% la 12% nominal) apare în simulator, în subsol cu exemplu
+  reprezentativ, în PDF și în e-mailuri. Dacă există taxe la acordare, se trec
+  în `loan.upfrontFees` și DAE se recalculează singură.
+- **Antetul PDF-ului purta o adresă de e-mail pe un domeniu care nu există**
+  (`sanitascar.ro` — verificat: registrul `.ro` răspunde că nu e înregistrat).
+  Datele de contact vin acum din `config.js` și, cât sunt goale, nu se tipăresc.
+- **Accesibilitate:** textul alb pe roșul din logo avea contrast 4,49:1, sub
+  pragul de 4,5:1. Nuanța de interfață a devenit `#E11920` (4,81:1), identică la
+  ochi. Ferestrele modale țin focusul înăuntru și îl redau la închidere.
+
+### 16.3 Pentru administrator
+
+- **`assets/js/config.js`** — un singur fișier pentru dobândă, sume, perioadă,
+  prag și datele societății. Înainte erau împrăștiate în patru fișiere și scrise
+  de mână în șapte locuri din pagină.
+- **E-mailul către societate** are acum și formă lizibilă: tipul de contract,
+  avertismentele sus, linkuri „scrie-i” / „sună”, tabele pe secțiuni.
+- **Rând de registru în CSV**, gata de lipit în Excel.
+- **Banca recunoscută din IBAN**, afișată clientului și trecută în e-mail.
+- La pornire, serverul spune dacă lipsește `CAR_INBOX` — fără ea societatea nu
+  primește nimic, iar înainte asta se afla abia la prima cerere pierdută.
+- Întâi pleacă e-mailul către societate, apoi confirmarea către solicitant:
+  nimeni nu mai primește „cererea a fost înregistrată” pentru o cerere care nu a
+  ajuns nicăieri.
+
+### 16.4 Pentru client
+
+- **Ciorna din filă.** Pe telefon, pagina se reîncarcă singură când treci în
+  aplicația băncii după IBAN. Acum ce ai scris rămâne (doar în fila respectivă,
+  până la trimitere sau închidere).
+- **Bara de progres** cu cele cinci secțiuni, bifate pe măsură ce sunt complete.
+- **Panoul „ce urmează”** după trimitere: numărul cererii și cei trei pași până
+  la bani, în loc de un simplu mesaj.
+- La confirmare, focusul stă pe „mai verific o dată”, nu pe „da”: un Enter din
+  reflex nu mai trimite cererea.
+- Dacă trimiterea eșuează, formularul rămâne completat.
+
+### 16.5 Cum a fost verificat
+
+- 30 de verificări automate în browser pe fluxul complet (simulator, ciornă,
+  progres, girant, confirmări, trimitere, panou final, nota de informare)
+- textul PDF-ului de pe server comparat cu al copiei din browser: identic
+- serverul probat cu origine străină, JSON stricat, robot, depășirea limitei
+- pagina probată și pe găzduire statică, sub politica de securitate: nicio
+  încălcare, nicio cerere către alt site
+- audit de accesibilitate: nicio etichetă lipsă, niciun contrast sub prag
+- PDF generat pe un server setat pe fusul din Los Angeles: datele rămân ale României
+
+### 16.6 Ce NU pot rezolva din cod — decizii și date ale societății
+
+1. **Pe `sanitas.husanudaniel.ro` cererile nu ajung la nimeni.** GitHub Pages
+   servește doar fișiere; nu rulează serverul. Pagina generează PDF-ul și îi spune
+   omului să-l trimită singur. Pentru trimitere automată, `server/index.js`
+   trebuie găzduit undeva (Render, Fly, un VPS) — vezi README, „Cum îl pui online”.
+2. **Datele societății din `config.js` sunt goale**: sediu, CIF, nr. din Registrul
+   BNR, e-mail, telefon, adresa pentru date personale, termenul de păstrare.
+3. **Nota de informare trebuie citită de un jurist.** E scrisă atent, dar e un
+   punct de plecare, nu o opinie juridică.
+4. **De verificat cu juristul:** regimul informării precontractuale pentru credite
+   de consum. Noua directivă europeană (UE) 2023/2225 se aplică din 20 noiembrie
+   2026 și acoperă și creditele mici; nu știu cum a fost transpusă în România și
+   dacă C.A.R.-urile intră sub ea.
+5. **PDF-ul cu CNP și IBAN pleacă pe e-mail necriptat de la un capăt la altul.**
+   E practica obișnuită, dar e o decizie de asumat. Alternativa ar fi un link de
+   descărcare cu expirare.
+6. **Pages publică tot din branch-ul de lucru**, iar modificările ajung pe site
+   doar după merge în `main`.
+

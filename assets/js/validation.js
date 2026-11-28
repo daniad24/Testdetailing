@@ -153,7 +153,29 @@
     if (mod97(v) !== 1) {
       return { ok: false, msg: "IBAN invalid: cifrele de control nu corespund. Verifică din nou contul." };
     }
-    return { ok: true, msg: "IBAN validat.", value: v, formatted: groupIban(v) };
+    var bank = bankName(v);
+    return {
+      ok: true,
+      msg: bank ? "IBAN validat — " + bank + "." : "IBAN validat.",
+      value: v, formatted: groupIban(v), bank: bank
+    };
+  }
+
+  /* Caracterele 5-8 din IBAN sunt codul băncii. Îl arătăm pe nume: omul vede
+     imediat dacă a copiat contul de la banca pe care o știe, iar societatea
+     vede unde virează. Un cod necunoscut nu e o eroare — lista nu e exhaustivă. */
+  var BANKS = {
+    BTRL: "Banca Transilvania", RNCB: "BCR", BRDE: "BRD", INGB: "ING Bank",
+    RZBR: "Raiffeisen Bank", BACX: "UniCredit Bank", CECE: "CEC Bank",
+    BREL: "Libra Internet Bank", UGBI: "Garanti BBVA", WBAN: "Intesa Sanpaolo Bank",
+    EGNA: "Vista Bank", CARP: "Patria Bank", EXIM: "Exim Banca Românească",
+    FNNB: "Credit Europe Bank", ROIN: "Salt Bank", BFER: "TechVentures Bank",
+    MIRO: "ProCredit Bank", REVO: "Revolut", TREZ: "Trezoreria Statului"
+  };
+
+  function bankName(ibanValue) {
+    var v = String(ibanValue || "").replace(/\s/g, "").toUpperCase();
+    return BANKS[v.slice(4, 8)] || "";
   }
 
   function mod97(input) {
@@ -248,6 +270,7 @@
     required: required,
     optional: optional,
     groupIban: groupIban,
+    bankName: bankName,
     formatDateRo: formatDateRo
   };
 })(typeof window !== "undefined" ? window : globalThis);

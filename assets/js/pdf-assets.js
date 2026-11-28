@@ -6,7 +6,7 @@
  * Fonturile provin din familia Liberation Sans (SIL Open Font License 1.1),
  * decupate (subset) la caracterele latine + diacriticele romanesti.
  */
-window.SANITAS_ASSETS = {
+(typeof window !== "undefined" ? window : globalThis).SANITAS_ASSETS = {
   fontRegular:
     "AAEAAAAOAIAAAwBgR0RFRgKLA0UAAD8QAAAAKEdQT1NEdkx1AAA/OAAAACBHU1VCwfXF3wAAP1gAAABIT1MvMnrX/G8AADxUAAAA" +
     "YGNtYXCHmCtSAAA8tAAAAIxnYXNwABgACQAAPwAAAAAQZ2x5Zoqw/QYAAADsAAA1hGhlYWQLAIuwAAA4YAAAADZoaGVhDZQEYwAA" +

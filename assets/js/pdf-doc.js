@@ -10,14 +10,44 @@
    întâi dacă mai încape, iar când nu, deschide o pagină nouă cu
    antet redus. Numerotarea se aplică la final, când se știe totalul.
    ============================================================ */
+/* Pe server (Node), documentul se construiește din aceleași module. Așa,
+   PDF-ul trimis pe e-mail e generat din datele deja re-validate, nu primit
+   de la browser — unde ar putea fi înlocuit cu orice. */
+if (typeof module !== "undefined" && module.exports) {
+  require("./config.js");
+  require("./validation.js");
+  require("./numbers-ro.js");
+  require("./pdf-assets.js");
+  globalThis.jspdf = require("../vendor/jspdf.umd.min.js");
+}
+
 (function (global) {
   "use strict";
 
+  var CFG_ORG = (global.SanitasConfig && global.SanitasConfig.org) || {};
   var ORG = {
-    name: "CASA DE AJUTOR RECIPROC SANITAS BUCUREȘTI",
-    subtitle: "Fond de întrajutorare al membrilor din sistemul sanitar",
-    contact: "sediu@sanitascar.ro · www.sanitascar.ro"
+    name: CFG_ORG.name || "CASA DE AJUTOR RECIPROC SANITAS BUCUREȘTI",
+    subtitle: CFG_ORG.subtitle || "",
+    // Doar ce e completat în config.js; un câmp gol nu lasă urme în antet.
+    contact: [CFG_ORG.email, CFG_ORG.phone, CFG_ORG.website].filter(Boolean).join(" · "),
+    identity: [
+      CFG_ORG.address,
+      CFG_ORG.cif ? "CIF " + CFG_ORG.cif : "",
+      CFG_ORG.registryNo ? "Registrul de evidență BNR nr. " + CFG_ORG.registryNo : ""
+    ].filter(Boolean).join(" · ")
   };
+
+  /* Cererea se depune în România: data și ora de pe document sunt cele de
+     aici, indiferent pe ce fus merge serverul sau telefonul. */
+  var ZONE = "Europe/Bucharest";
+  function zoneParts(date) {
+    var parts = {};
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: ZONE, year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"
+    }).formatToParts(date).forEach(function (p) { parts[p.type] = p.value; });
+    return parts;
+  }
 
   var PAGE = { w: 210, h: 297, margin: 18 };
   var FOOTER_Y = PAGE.h - 14;        // linia de deasupra footerului
@@ -52,11 +82,8 @@
 
   /* ---------------- Număr de înregistrare ---------------- */
   function registrationNumber(date) {
-    var d = date || new Date();
-    var pad = function (n) { return String(n).padStart(2, "0"); };
-    var stamp = "" + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate());
-    var seq = pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
-    return "CAR/" + stamp + "/" + seq;
+    var p = zoneParts(date || new Date());
+    return "CAR/" + p.year + p.month + p.day + "/" + p.hour + p.minute + p.second;
   }
 
   function fileName(fullName) {
@@ -77,7 +104,8 @@
                     address, netSalary, relation } | null
      }
      ============================================================ */
-  function build(data) {
+  function build(data, opts) {
+    var options = opts || {};
     if (!global.jspdf || !global.jspdf.jsPDF) {
       throw new Error(
         "Generatorul de documente nu s-a încărcat. Reîncarcă pagina și încearcă din nou " +
@@ -89,8 +117,10 @@
     var hasFont = registerFonts(doc);
     var T = hasFont ? function (s) { return String(s); } : stripDiacritics;
 
-    var issuedAt = new Date();
-    var regNo = data.regNo || registrationNumber(issuedAt);
+    /* Când cererea a trecut prin server, numărul și momentul sunt ale lui:
+       copia din browser iese identică cu cea trimisă pe e-mail. */
+    var issuedAt = options.issuedAt ? new Date(options.issuedAt) : new Date();
+    var regNo = options.regNo || registrationNumber(issuedAt);
     var loan = data.loan;
     var guarantor = data.guarantor || null;
 
@@ -231,7 +261,11 @@
     doc.text(T(ORG.name), M + 24, y + 5.6);
     setFont("normal", 8.6, MUTED);
     doc.text(T(ORG.subtitle), M + 24, y + 10.6);
-    doc.text(T(ORG.contact), M + 24, y + 15);
+    if (ORG.contact) doc.text(T(ORG.contact), M + 24, y + 15);
+    if (ORG.identity) {
+      setFont("normal", 7.2, MUTED);
+      doc.text(doc.splitTextToSize(T(ORG.identity), contentW - 24)[0], M + 24, y + (ORG.contact ? 19 : 15));
+    }
 
     y += 23.5;
     doc.setDrawColor(RED[0], RED[1], RED[2]);
@@ -277,7 +311,7 @@
       ["Adresă de domiciliu", addressLine(data)],
       ["Telefon de contact", data.phone],
       ["Adresă de e-mail", data.email],
-      ["Cont bancar (IBAN)", data.ibanFormatted || data.iban]
+      ["Cont bancar (IBAN)", ibanLine(data)]
     ]);
 
     /* ================= LOC DE MUNCĂ ================= */
@@ -299,17 +333,20 @@
     var termRows = [
       ["Suma solicitată", moneyWords(loan.principal)],
       ["Perioada de rambursare", loan.months === 1 ? "1 lună" : loan.months + " luni"],
-      ["Dobândă fixă aplicată", fmt(loan.annualRatePct, 0) + "% pe an"],
+      ["Dobândă fixă aplicată", fmt(loan.annualRatePct, 2).replace(/,00$/, "") + "% pe an"],
       ["Rata lunară estimată", money(loan.monthlyPayment)],
       ["Total de rambursat", money(loan.totalRepayment)]
     ];
+    if (loan.aprPct != null) {
+      termRows.splice(3, 0, ["Dobândă anuală efectivă (DAE)", fmt(loan.aprPct, 2) + "%"]);
+    }
     if (loan.netSalary) {
       termRows.push(["Salariu net de bază declarat", moneyWords(loan.netSalary)]);
       if (loan.debtRatio != null) {
         termRows.push(["Rata în venitul net", fmt(loan.debtRatio, 1) + "%"]);
       }
     }
-    dataTable(termRows, { highlightRows: [3] });
+    dataTable(termRows, { highlightRows: [loan.aprPct != null ? 4 : 3] });
 
     /* ================= GIRANT (doar dacă există) ================= */
     if (guarantor) {
@@ -366,15 +403,20 @@
         "net de bază declarat, sunt complete și conforme cu realitatea și cu actul de identitate prezentat.",
       "Mă oblig să restitui împrumutul acordat în ratele lunare stabilite, împreună cu dobânda " +
         "fixă de " + fmt(loan.annualRatePct, 0) + "% pe an, conform statutului C.A.R. Sanitas București.",
-      "Îmi exprim consimțământul pentru prelucrarea datelor cu caracter personal cuprinse în " +
-        "prezenta cerere, în scopul analizării și administrării împrumutului, în conformitate cu " +
+      "Am luat cunoștință de Nota de informare privind prelucrarea datelor cu caracter personal. " +
+        "Datele din prezenta cerere sunt prelucrate pentru analizarea ei și pentru încheierea și " +
+        "executarea contractului de împrumut, în temeiul art. 6 alin. (1) lit. b) și c) din " +
         "Regulamentul (UE) 2016/679 (GDPR)."
-    ];
+    ].concat(guarantor ? [
+      "Declar că girantul indicat mai sus a fost informat că datele sale sunt transmise către " +
+        "C.A.R. Sanitas București în scopul garantării împrumutului, a luat cunoștință de Nota " +
+        "de informare și este de acord să garanteze."
+    ] : []);
 
     y += 5.4;
     need(4.4 + bulletsHeight(declarations, 7.9));
     setFont("bold", 9.4);
-    doc.text(T(nextLetter() + ". DECLARAȚII ȘI CONSIMȚĂMÂNT"), M, y);
+    doc.text(T(nextLetter() + ". DECLARAȚII"), M, y);
     y += 4.4;
     bullets(declarations, 7.9, [60, 66, 78]);
 
@@ -383,7 +425,9 @@
        completează contractul-cadru. Semnarea are loc ulterior, electronic,
        pe contract. Spunem asta explicit, ca nimeni să nu-l printeze degeaba. */
     y += 4.6;
-    need(20);
+    /* Cele două casete de final merg împreună: una singură, rătăcită pe o
+       pagină nouă, arată a document rupt. */
+    need(16 + 5 + 14);
 
     doc.setFillColor(SOFT[0], SOFT[1], SOFT[2]);
     doc.setDrawColor(LINE[0], LINE[1], LINE[2]);
@@ -470,6 +514,13 @@
     return [on ? formatDate(on) : "", by].filter(Boolean).join(", ");
   }
 
+  function ibanLine(d) {
+    var V = global.Validators;
+    var formatted = d.ibanFormatted || (V && V.groupIban ? V.groupIban(d.iban) : d.iban);
+    var bank = V && V.bankName ? V.bankName(d.iban) : "";
+    return bank ? formatted + " (" + bank + ")" : formatted;
+  }
+
   function addressLine(d) {
     var no = String(d.streetNo || "").trim();
     // Nu dublăm „nr.” dacă solicitantul l-a scris deja în câmp.
@@ -481,12 +532,18 @@
     ].filter(Boolean).join(", ");
   }
 
+  /* Două feluri de date, două tratamente:
+     · „2031-08-14” din formular e o zi de calendar — se rescrie, nu se convertește;
+     · un moment (depunerea cererii) se exprimă în ora României. */
   function formatDate(value) {
     if (!value) return "";
-    var d = value instanceof Date ? value : new Date(String(value) + "T00:00:00");
-    if (isNaN(d.getTime())) return String(value);
-    var pad = function (n) { return String(n).padStart(2, "0"); };
-    return pad(d.getDate()) + "." + pad(d.getMonth() + 1) + "." + d.getFullYear();
+    if (value instanceof Date) {
+      if (isNaN(value.getTime())) return "";
+      var p = zoneParts(value);
+      return p.day + "." + p.month + "." + p.year;
+    }
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value));
+    return m ? m[3] + "." + m[2] + "." + m[1] : String(value);
   }
 
   global.SanitasPdf = {
@@ -495,4 +552,8 @@
     registrationNumber: registrationNumber,
     stripDiacritics: stripDiacritics
   };
-})(window);
+})(typeof window !== "undefined" ? window : globalThis);
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = globalThis.SanitasPdf;
+}

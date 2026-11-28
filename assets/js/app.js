@@ -16,7 +16,7 @@
   var apiMeta = document.querySelector('meta[name="sanitas-api"]');
   var API_URL = (apiMeta && apiMeta.content) || "api/cerere";
 
-  var state = { principal: 3000, months: 12 };
+  var state = { principal: LM.DEFAULT_AMOUNT, months: LM.DEFAULT_MONTHS };
 
   var $ = function (sel) { return document.querySelector(sel); };
   var $$ = function (sel) { return Array.prototype.slice.call(document.querySelectorAll(sel)); };
@@ -24,6 +24,74 @@
   /* ============================================================
      1. SIMULATOR
      ============================================================ */
+  var nfPlain = new Intl.NumberFormat("ro-RO", { maximumFractionDigits: 2 });
+  var nfPct = new Intl.NumberFormat("ro-RO", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  var plainLei = function (v) { return LM.whole(v).replace(" lei", ""); };
+
+  /* Sumele, reperele glisorului și toate textele despre dobândă se construiesc
+     din assets/js/config.js: administratorul schimbă o cifră într-un singur loc. */
+  (function buildFromConfig() {
+    var grid = $("#amountGrid");
+    LM.AMOUNTS.forEach(function (amount) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "amount-btn";
+      btn.dataset.amount = amount;
+      btn.appendChild(document.createTextNode(plainLei(amount) + " "));
+      var unit = document.createElement("span");
+      unit.textContent = "lei";
+      btn.appendChild(unit);
+      grid.appendChild(btn);
+    });
+
+    var ticks = $("#sliderTicks");
+    LM.TABLE_TERMS.forEach(function (months) {
+      if (months < LM.MIN_MONTHS || months > LM.MAX_MONTHS) return;
+      var tick = document.createElement("button");
+      tick.type = "button";
+      tick.className = "tick";
+      tick.dataset.months = months;
+      tick.textContent = months;
+      tick.setAttribute("aria-label", "Alege " + LM.monthsLabel(months));
+      ticks.appendChild(tick);
+    });
+
+    var range = $("#months");
+    range.min = LM.MIN_MONTHS;
+    range.max = LM.MAX_MONTHS;
+    range.value = state.months;
+    $("#monthsHint").textContent =
+      "Glisează pentru a alege între " + LM.MIN_MONTHS + " și " + LM.MAX_MONTHS + " de luni.";
+
+    var sample = LM.simulate(LM.DEFAULT_AMOUNT, LM.DEFAULT_MONTHS);
+    var texts = {
+      rate: nfPlain.format(LM.ANNUAL_RATE * 100),
+      apr: sample.aprPct == null ? "—" : nfPct.format(sample.aprPct),
+      amountRange: plainLei(LM.AMOUNTS[0]) + " – " + LM.whole(LM.AMOUNTS[LM.AMOUNTS.length - 1]),
+      monthRange: LM.MIN_MONTHS + " – " + LM.MAX_MONTHS + " luni",
+      example: "Exemplu: pentru " + LM.whole(sample.principal) + " pe " + LM.monthsLabel(sample.months) +
+        " plătești " + sample.months + " rate de " + LM.money(sample.monthlyPayment) +
+        ", în total " + LM.money(sample.totalRepayment) + "."
+    };
+    $$("[data-cfg]").forEach(function (el) {
+      if (texts[el.dataset.cfg] != null) el.textContent = texts[el.dataset.cfg];
+    });
+
+    // Datele de identificare ale societății, doar cele completate.
+    var org = (window.SanitasConfig && window.SanitasConfig.org) || {};
+    var legal = [
+      org.name && (org.address || org.cif) ? org.name : "",
+      org.address,
+      org.cif ? "CIF " + org.cif : "",
+      org.registryNo ? "Registrul de evidență BNR nr. " + org.registryNo : "",
+      org.email, org.phone
+    ].filter(Boolean).join(" · ");
+    if (legal) {
+      $("#footerLegal").textContent = legal;
+      $("#footerLegal").hidden = false;
+    }
+  })();
+
   var amountButtons = $$(".amount-btn");
   var monthsInput = $("#months");
   var monthsOut = $("#monthsOut");
@@ -39,6 +107,7 @@
     $("#resMonths").textContent = LM.monthsLabel(sim.months);
     $("#resTotal").textContent = LM.money(sim.totalRepayment);
     $("#resInterest").textContent = LM.money(sim.totalInterest);
+    $("#resApr").textContent = sim.aprPct == null ? "—" : nfPct.format(sim.aprPct);
 
     $("#sumAmount").textContent = LM.whole(sim.principal);
     $("#sumMonths").textContent = LM.monthsLabel(sim.months);
@@ -126,7 +195,7 @@
       });
 
       var last = document.createElement("td");
-      last.textContent = "Fixă 12%";
+      last.textContent = "Fixă " + nfPlain.format(LM.ANNUAL_RATE * 100) + "%";
       tr.appendChild(last);
 
       body.appendChild(tr);
@@ -318,31 +387,70 @@
   }
 
   var gdpr = $("#gdpr");
+  var gInformed = $("#gInformed");
+  gInformed.addEventListener("change", function () {
+    gInformed.closest(".consent").classList.toggle("is-invalid", !gInformed.checked);
+    document.querySelector('[data-msg-for="gInformed"]').textContent =
+      gInformed.checked ? "" : "Confirmă că girantul a fost informat și este de acord.";
+  });
   gdpr.addEventListener("change", function () {
     var wrapper = gdpr.closest(".consent");
     wrapper.classList.toggle("is-invalid", !gdpr.checked);
     document.querySelector('[data-msg-for="gdpr"]').textContent =
-      gdpr.checked ? "" : "Acordul este obligatoriu pentru depunerea cererii.";
+      gdpr.checked ? "" : "Confirmarea este obligatorie pentru depunerea cererii.";
   });
 
   /* ============================================================
      4. ATENȚIONAREA DE LA ÎNCEPUTUL COMPLETĂRII
      ============================================================ */
+  /* O fereastră modală ține tastatura înăuntrul ei cât e deschisă și, la
+     închidere, pune focusul înapoi de unde a plecat — altfel cine navighează
+     cu Tab sau cu cititor de ecran se trezește la începutul paginii. */
+  var returnFocusTo = null;
+  function showDialog(el, focusTarget) {
+    returnFocusTo = document.activeElement;
+    el.hidden = false;
+    document.body.style.overflow = "hidden";
+    var target = focusTarget || el.querySelector(".modal-foot .btn, .modal-close");
+    if (target) target.focus();
+  }
+  function hideDialog(el) {
+    el.hidden = true;
+    document.body.style.overflow = "";
+    if (returnFocusTo && document.contains(returnFocusTo)) {
+      try { returnFocusTo.focus({ preventScroll: true }); } catch (e) { returnFocusTo.focus(); }
+    }
+    returnFocusTo = null;
+  }
+  function openDialog() {
+    return $$(".modal").filter(function (m) { return !m.hidden; })[0] || null;
+  }
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Tab") return;
+    var dlg = openDialog();
+    if (!dlg) return;
+    var items = Array.prototype.filter.call(
+      dlg.querySelectorAll("a[href], button:not([disabled]), input, select, textarea, iframe"),
+      function (n) { return n.offsetParent !== null; }
+    );
+    if (!items.length) return;
+    var first = items[0], last = items[items.length - 1];
+    if (!dlg.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+    else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  });
+
   var prepModal = $("#prepModal");
   var prepShown = false;
 
   function openPrep() {
     if (prepShown) return;
     prepShown = true;
-    prepModal.hidden = false;
-    document.body.style.overflow = "hidden";
-    var btn = prepModal.querySelector(".btn");
-    if (btn) btn.focus();
+    showDialog(prepModal);
   }
 
   function closePrep() {
-    prepModal.hidden = true;
-    document.body.style.overflow = "";
+    hideDialog(prepModal);
   }
 
   /* Se deschide o singură dată, când utilizatorul atinge primul câmp din
@@ -482,8 +590,16 @@
     if (!gdpr.checked) {
       gdpr.closest(".consent").classList.add("is-invalid");
       document.querySelector('[data-msg-for="gdpr"]').textContent =
-        "Acordul este obligatoriu pentru depunerea cererii.";
+        "Confirmarea este obligatorie pentru depunerea cererii.";
       if (!firstInvalid) firstInvalid = gdpr;
+    }
+
+    // Datele girantului sunt ale altcuiva: solicitantul declară că acesta știe.
+    if (guarantorActive() && !gInformed.checked) {
+      gInformed.closest(".consent").classList.add("is-invalid");
+      document.querySelector('[data-msg-for="gInformed"]').textContent =
+        "Confirmă că girantul a fost informat și este de acord.";
+      if (!firstInvalid) firstInvalid = gInformed;
     }
 
     if (firstInvalid) {
@@ -499,7 +615,7 @@
       values.guarantor.debtRatio =
         LM.debtRatio(values.loan.monthlyPayment, values.guarantor.netSalary);
     }
-    values.gdpr = true;
+    values.privacyAck = true;
     return values;
   }
 
@@ -517,20 +633,17 @@
     statusEl.className = "form-status" + (kind ? " is-" + kind : "");
   }
 
-  function generatePdf(data) {
-    var built = window.SanitasPdf.build(data);
-    var blob = built.doc.output("blob");
+  /* receipt = { regNo, issuedAt } primit de la server. Cu el, copia din
+     browser poartă același număr și aceeași dată ca documentul trimis pe e-mail. */
+  function generatePdf(data, receipt) {
+    var built = window.SanitasPdf.build(data, receipt || undefined);
     return {
-      blob: blob,
+      blob: built.doc.output("blob"),
       fileName: built.fileName,
-      regNo: built.regNo,
-      base64: built.doc.output("datauristring").split(",")[1]
+      regNo: built.regNo
     };
   }
 
-  /* Nu toate browserele afișează PDF-uri într-un iframe (iOS Safari, de exemplu),
-     iar pe ecrane mici previzualizarea inline oricum nu ajută. În acele cazuri
-     arătăm o casetă cu numele documentului și butoanele de descărcare. */
   function supportsInlinePdf() {
     var ua = navigator.userAgent || "";
     var isIos = /iPad|iPhone|iPod/.test(ua) ||
@@ -561,13 +674,11 @@
     dl.href = lastBlobUrl;
     dl.setAttribute("download", pdf.fileName);
     $("#openPdf").href = lastBlobUrl;
-    modal.hidden = false;
-    document.body.style.overflow = "hidden";
+    showDialog(modal, dl);
   }
 
   function closeModal() {
-    modal.hidden = true;
-    document.body.style.overflow = "";
+    hideDialog(modal);
   }
 
   $$("[data-close-modal]").forEach(function (el) {
@@ -617,14 +728,12 @@
       row.appendChild(dd);
       $("#confirmList").appendChild(row);
     });
-    confirmModal.hidden = false;
-    document.body.style.overflow = "hidden";
-    $("#confirmYes").focus();
+    // Focusul pe „mai verific”, nu pe „da”: un Enter din reflex nu trimite cererea.
+    showDialog(confirmModal, confirmModal.querySelector(".modal-foot .btn-outline"));
   }
 
   function closeConfirm() {
-    confirmModal.hidden = true;
-    document.body.style.overflow = "";
+    hideDialog(confirmModal);
     pendingData = null;
   }
 
@@ -677,44 +786,65 @@
   });
 
   function submitApplication(data) {
-    var pdf;
-    try {
-      pdf = generatePdf(data);
-    } catch (err) {
-      setStatus(err.message, "err");
-      return;
-    }
-
     submitBtn.disabled = true;
-    setStatus("Se generează și se trimite cererea…", "busy");
+    setStatus("Se trimite cererea…", "busy");
 
-    sendToServer(data, pdf)
-      .then(function () {
-        openModal(pdf, "Cererea a fost înregistrată cu numărul " + pdf.regNo +
-          " și trimisă pe " + data.email + ", precum și la sediul Sanitas CAR.");
-        setStatus("Cerere trimisă. Verifică e-mailul " + data.email + ".", "ok");
-        $("#loanForm").reset();
-        resetFieldStates();
+    sendToServer(data)
+      .then(function (receipt) {
+        var pdf = generatePdf(data, receipt);
+        showDone(data, pdf);
       })
       .catch(function (err) {
         if (err.noBackend) {
-          // Pagină statică: documentul e corect, doar expedierea automată lipsește.
+          // Pagină statică: documentul se poate genera, dar nu are cine să-l trimită.
+          var pdf;
+          try { pdf = generatePdf(data); }
+          catch (e) { setStatus(e.message, "err"); return; }
           openModal(pdf, "Cererea a fost generată cu numărul " + pdf.regNo + ". Pe această " +
-            "găzduire trimiterea automată pe e-mail nu este activă — descarcă documentul și " +
+            "găzduire trimiterea automată nu este activă — descarcă documentul și " +
             "trimite-l la sediul Sanitas CAR.");
           setStatus("Cerere generată. Descarcă documentul: trimiterea automată nu este activă aici.", "ok");
           return;
         }
-        openModal(pdf, "Documentul a fost generat (nr. " + pdf.regNo + "), dar trimiterea automată " +
-          "pe e-mail nu a funcționat: " + err.message + ". Descarcă PDF-ul și trimite-l manual.");
-        setStatus("PDF generat, dar trimiterea pe e-mail a eșuat: " + err.message, "err");
+        // Formularul rămâne completat: omul poate încerca din nou fără să retasteze.
+        setStatus("Cererea nu a fost trimisă: " + err.message + " Datele tale au rămas completate.", "err");
       })
       .then(function () { submitBtn.disabled = false; });
   }
 
+  /* ---------- după trimitere: ce urmează ---------- */
+  var donePanel = $("#donePanel");
+  var lastPdf = null;
+
+  function showDone(data, pdf) {
+    lastPdf = pdf;
+    $("#doneLead").textContent = "Numărul cererii tale este " + pdf.regNo +
+      ". Am trimis o copie pe " + data.email + " — dacă nu o vezi în câteva minute, caută și în Spam.";
+    clearDraft();
+    $("#loanForm").reset();
+    resetFieldStates();
+    $("#loanForm").hidden = true;
+    donePanel.hidden = false;
+    setStatus("", "");
+    donePanel.scrollIntoView({ behavior: "smooth", block: "start" });
+    try { donePanel.focus({ preventScroll: true }); } catch (e) { donePanel.focus(); }
+  }
+
+  $("#doneOpenPdf").addEventListener("click", function () {
+    if (lastPdf) openModal(lastPdf, "Aceasta este cererea trimisă. Nu trebuie semnată sau tipărită.");
+  });
+  $("#doneNew").addEventListener("click", function () {
+    donePanel.hidden = true;
+    $("#loanForm").hidden = false;
+    lastPdf = null;
+    updateProgress();
+    $("#cerere").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+
   function resetFieldStates() {
     Object.keys(FIELDS).forEach(clearFieldState);
     gdpr.closest(".consent").classList.remove("is-invalid");
+    gInformed.closest(".consent").classList.remove("is-invalid");
     Object.keys(GUARANTOR_FIELDS).forEach(clearFieldState);
     gDetails.open = false;
     autoOpened = false;
@@ -729,22 +859,23 @@
     return err;
   }
 
-  function sendToServer(data, pdf) {
+  /* Trimitem doar datele. Documentul îl construiește serverul, din ce a
+     validat el: un PDF venit din browser ar putea fi înlocuit cu orice. */
+  function sendToServer(data) {
     if (location.protocol === "file:") {
       return Promise.reject(noBackendError());
     }
-    /* Compunem solicitantul din chiar lista de câmpuri validate: dacă
+    /* Solicitantul se compune din chiar lista de câmpuri validate: dacă
        formularul crește, plicul crește cu el, fără să uităm ceva pe drum. */
-    var applicant = { gdpr: true };
+    var applicant = { privacyAck: true };
     Object.keys(FIELDS).forEach(function (name) { applicant[name] = data[name]; });
 
     var payload = {
       applicant: applicant,
-      loan: data.loan,
+      loan: { principal: data.loan.principal, months: data.loan.months },
       guarantor: data.guarantor || null,
-      regNo: pdf.regNo,
-      fileName: pdf.fileName,
-      pdfBase64: pdf.base64
+      guarantorInformed: data.guarantor ? true : undefined,
+      website: $("#website").value
     };
 
     return fetch(API_URL, {
@@ -753,28 +884,163 @@
       body: JSON.stringify(payload)
     }).then(function (res) {
       if (!res.ok) {
-        // 404/405 = pagina e servită static, fără endpoint-ul de trimitere.
-        if (res.status === 404 || res.status === 405) throw noBackendError();
+        // 404/405/501 = pagina e servită static, fără serverul de cereri.
+        if (res.status === 404 || res.status === 405 || res.status === 501) throw noBackendError();
         return res.json().catch(function () { return {}; }).then(function (body) {
-          throw new Error(body.error || ("serverul a răspuns cu " + res.status));
+          var detail = body.details && body.details[0] ? " (" + body.details[0] + ")" : "";
+          throw new Error((body.error || ("serverul a răspuns cu " + res.status + ".")) + detail);
         });
       }
-      return res.json().catch(function () { return {}; });
+      return res.json().then(function (body) {
+        if (!body || !body.regNo) throw new Error("serverul nu a confirmat înregistrarea.");
+        return { regNo: body.regNo, issuedAt: body.issuedAt };
+      });
+    }, function () {
+      throw new Error("nu am putut contacta serverul. Verifică internetul și încearcă din nou.");
     });
   }
 
   /* ============================================================
+     6b. CIORNA DIN ACEASTĂ FILĂ
+     Formularul are peste 20 de câmpuri, iar telefonul reîncarcă pagina
+     fără să întrebe — de pildă când omul trece în aplicația băncii după
+     IBAN. Ținem ce a scris în sessionStorage: rămâne doar în fila asta,
+     nu pleacă nicăieri și dispare când fila se închide sau cererea e trimisă.
+     ============================================================ */
+  var DRAFT_KEY = "sanitas-cerere-ciorna-v1";
+
+  function saveDraft() {
+    try {
+      var draft = { principal: state.principal, months: state.months,
+                    guarantorOpen: gDetails.open, fields: {} };
+      var any = false;
+      Object.keys(ALL_FIELDS).forEach(function (name) {
+        var el = document.getElementById(name);
+        if (el && el.value) { draft.fields[name] = el.value; any = true; }
+      });
+      if (any) sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+      else sessionStorage.removeItem(DRAFT_KEY);
+    } catch (e) { /* stocare indisponibilă (mod privat strict): mergem fără ciornă */ }
+  }
+
+  function clearDraft() {
+    try { sessionStorage.removeItem(DRAFT_KEY); } catch (e) { /* nimic de șters */ }
+  }
+
+  function restoreDraft() {
+    var draft;
+    try { draft = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || "null"); } catch (e) { draft = null; }
+    if (!draft || !draft.fields) return false;
+
+    if (LM.AMOUNTS.indexOf(draft.principal) !== -1) state.principal = draft.principal;
+    if (draft.months >= LM.MIN_MONTHS && draft.months <= LM.MAX_MONTHS) state.months = draft.months;
+    if (draft.guarantorOpen) { gDetails.open = true; autoOpened = true; }
+
+    Object.keys(draft.fields).forEach(function (name) {
+      var el = document.getElementById(name);
+      if (el && ALL_FIELDS[name]) el.value = String(draft.fields[name]);
+    });
+    return true;
+  }
+
+  var draftTimer = null;
+  $("#loanForm").addEventListener("input", function () {
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(function () { saveDraft(); updateProgress(); }, 350);
+  });
+  $("#loanForm").addEventListener("change", function () { saveDraft(); updateProgress(); });
+
+  $("#draftClear").addEventListener("click", function () {
+    clearDraft();
+    $("#loanForm").reset();
+    resetFieldStates();
+    $("#draftNote").hidden = true;
+    updateProgress();
+    $("#fullName").focus();
+  });
+
+  /* ============================================================
+     6c. PROGRESUL COMPLETĂRII
+     ============================================================ */
+  var progressNav = $("#formProgress");
+  var sections = [];
+
+  (function buildProgress() {
+    var blocks = $$("#loanForm > fieldset.form-block").map(function (el) {
+      return { el: el, title: el.querySelector("legend").textContent.replace(/\s+/g, " ").trim() };
+    });
+    blocks.push({ el: gDetails, title: "F Girant", optional: true });
+
+    blocks.forEach(function (block, index) {
+      var names = Object.keys(ALL_FIELDS).filter(function (name) {
+        var input = document.getElementById(name);
+        return input && block.el.contains(input);
+      });
+      var letter = block.title.charAt(0);
+      var label = block.title.slice(1).trim();
+      if (!block.el.id) block.el.id = "sectiune-" + letter.toLowerCase();
+
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "progress-step";
+      var badge = document.createElement("span");
+      badge.className = "progress-badge";
+      badge.textContent = letter;
+      var text = document.createElement("span");
+      text.className = "progress-label";
+      text.textContent = label;
+      btn.appendChild(badge);
+      btn.appendChild(text);
+      btn.addEventListener("click", function () {
+        if (block.optional) gDetails.open = true;
+        block.el.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+      progressNav.appendChild(btn);
+      sections.push({ block: block, names: names, btn: btn, label: label, index: index });
+    });
+  })();
+
+  function updateProgress() {
+    sections.forEach(function (section) {
+      if (section.block.optional) section.btn.hidden = !gDetails.open;
+      var done = section.names.length > 0 && section.names.every(function (name) {
+        var input = document.getElementById(name);
+        return ALL_FIELDS[name](input.value).ok;
+      });
+      section.btn.classList.toggle("is-done", done);
+      section.btn.setAttribute("aria-label",
+        "Secțiunea " + section.label + (done ? " — completă" : " — de completat"));
+    });
+  }
+  gDetails.addEventListener("toggle", function () { updateProgress(); saveDraft(); });
+
+  /* ============================================================
      7. INIȚIALIZARE
      ============================================================ */
+  var restored = restoreDraft();
+
   buildTable();
   placeTicks();
   setAmount(state.principal);
   setMonths(state.months);
+
+  if (restored) {
+    // Câmpurile readuse își arată imediat starea, ca omul să vadă unde a rămas.
+    Object.keys(ALL_FIELDS).forEach(function (name) {
+      var el = document.getElementById(name);
+      if (el && el.value) validateField(name, true);
+    });
+    $("#draftNote").hidden = false;
+  }
+
   renderDebtRatio();
   updateGuarantorState();
+  updateProgress();
 
-  // Data minimă pentru expirarea buletinului: mâine
-  var tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  $("#idExpiry").min = tomorrow.toISOString().slice(0, 10);
+  /* Limitele calendarului, din data locală (nu din UTC, care noaptea e încă „ieri”). */
+  var now = new Date();
+  var pad = function (n) { return String(n).padStart(2, "0"); };
+  var todayIso = now.getFullYear() + "-" + pad(now.getMonth() + 1) + "-" + pad(now.getDate());
+  ["idExpiry", "gIdExpiry"].forEach(function (id) { document.getElementById(id).min = todayIso; });
+  ["idIssuedOn", "gIdIssuedOn"].forEach(function (id) { document.getElementById(id).max = todayIso; });
 })();

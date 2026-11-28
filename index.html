@@ -6,6 +6,11 @@
 <title>Sanitas CAR București — Simulator Împrumut & Cerere Online</title>
 <meta name="description" content="Casa de Ajutor Reciproc Sanitas București. Simulează împrumutul cu dobândă fixă 12% pe an, completează cererea online și primești automat documentul oficial în PDF pe e-mail.">
 <meta name="theme-color" content="#EA1B23">
+<!-- Pagina încarcă doar resurse proprii: niciun script, font sau imagine din
+     altă parte. Dacă serverul de cereri stă pe alt domeniu, adresa lui se
+     adaugă la connect-src, altfel browserul blochează trimiterea. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="referrer" content="no-referrer">
 <link rel="icon" href="assets/img/logo-sanitas.png">
 <link rel="stylesheet" href="assets/css/styles.css">
 </head>
@@ -49,9 +54,9 @@
           <a class="btn btn-outline" href="#cerere">Depune cererea</a>
         </div>
         <ul class="hero-badges">
-          <li><span class="dot"></span> Dobândă fixă <strong>12% / an</strong></li>
-          <li><span class="dot"></span> Sume între <strong>1.000 – 5.000 lei</strong></li>
-          <li><span class="dot"></span> Perioadă <strong>1 – 24 luni</strong></li>
+          <li><span class="dot"></span> Dobândă fixă <strong><span data-cfg="rate">12</span>% / an</strong></li>
+          <li><span class="dot"></span> Sume între <strong data-cfg="amountRange">1.000 – 5.000 lei</strong></li>
+          <li><span class="dot"></span> Perioadă <strong data-cfg="monthRange">1 – 24 luni</strong></li>
         </ul>
       </div>
       <div class="hero-visual" aria-hidden="true">
@@ -88,20 +93,15 @@
     <div class="wrap">
       <header class="section-head">
         <h2>Simulator de împrumut</h2>
-        <p>Dobândă fixă de 12% pe an, rate lunare egale (anuitate). Fără costuri ascunse.</p>
+        <p>Dobândă fixă de <span data-cfg="rate">12</span>% pe an (DAE <span data-cfg="apr">12,68</span>%), rate lunare egale.</p>
       </header>
 
       <div class="sim-card">
         <div class="sim-controls">
           <div class="field-block">
             <span class="field-label">Suma solicitată</span>
-            <div class="amount-grid" role="group" aria-label="Selectează suma solicitată">
-              <button type="button" class="amount-btn" data-amount="1000">1.000 <span>lei</span></button>
-              <button type="button" class="amount-btn" data-amount="2000">2.000 <span>lei</span></button>
-              <button type="button" class="amount-btn is-active" data-amount="3000" aria-pressed="true">3.000 <span>lei</span></button>
-              <button type="button" class="amount-btn" data-amount="4000">4.000 <span>lei</span></button>
-              <button type="button" class="amount-btn" data-amount="5000">5.000 <span>lei</span></button>
-            </div>
+            <!-- Butoanele sunt generate din assets/js/config.js -->
+            <div class="amount-grid" id="amountGrid" role="group" aria-label="Selectează suma solicitată"></div>
           </div>
 
           <div class="field-block">
@@ -113,13 +113,8 @@
                    aria-describedby="monthsHint">
             <!-- Poziția fiecărei etichete e calculată din JS, ca să stea exact
                  sub luna pe care o marchează pe cursa glisorului. -->
-            <div class="slider-ticks">
-              <button type="button" class="tick" data-months="6" aria-label="Alege 6 luni">6</button>
-              <button type="button" class="tick" data-months="12" aria-label="Alege 12 luni">12</button>
-              <button type="button" class="tick" data-months="18" aria-label="Alege 18 luni">18</button>
-              <button type="button" class="tick" data-months="24" aria-label="Alege 24 de luni">24</button>
-            </div>
-            <p class="hint" id="monthsHint">Glisează pentru a alege între 1 și 24 de luni.</p>
+            <div class="slider-ticks" id="sliderTicks"></div>
+            <p class="hint" id="monthsHint">Glisează pentru a alege perioada.</p>
           </div>
         </div>
 
@@ -129,7 +124,8 @@
           <dl class="result-rows">
             <div><dt>Suma împrumutată</dt><dd id="resAmount">3.000 lei</dd></div>
             <div><dt>Perioadă</dt><dd id="resMonths">12 luni</dd></div>
-            <div><dt>Dobândă anuală</dt><dd>Fixă 12%</dd></div>
+            <div><dt>Dobândă anuală</dt><dd>Fixă <span data-cfg="rate">12</span>%</dd></div>
+            <div><dt><abbr title="Dobânda anuală efectivă">DAE</abbr></dt><dd><span id="resApr">12,68</span>%</dd></div>
             <div><dt>Total de rambursat</dt><dd id="resTotal">3.198,60 lei</dd></div>
             <div><dt>Cost total al creditului</dt><dd id="resInterest">198,60 lei</dd></div>
           </dl>
@@ -143,7 +139,7 @@
   <section id="tabel" class="table-section wrap">
     <header class="section-head">
       <h2>Tabel de referință valorică</h2>
-      <p>Rate lunare calculate la dobânda fixă de 12% pe an.</p>
+      <p>Rate lunare calculate la dobânda fixă de <span data-cfg="rate">12</span>% pe an.</p>
     </header>
     <div class="table-scroll">
       <table class="ref-table">
@@ -171,7 +167,40 @@
         <p>Completează datele exact ca în actul de identitate. La final primești cererea oficială în PDF.</p>
       </header>
 
+      <!-- Apare după trimitere, în locul formularului -->
+      <section class="done-panel" id="donePanel" hidden tabindex="-1" aria-labelledby="doneTitle">
+        <span class="done-check" aria-hidden="true"></span>
+        <h3 id="doneTitle">Cererea a fost trimisă</h3>
+        <p class="done-lead" id="doneLead"></p>
+        <ol class="done-steps">
+          <li><strong>Analiza cererii</strong>
+              <span>Sanitas CAR verifică datele și pregătește contractul din ele.</span></li>
+          <li><strong>Semnarea electronică</strong>
+              <span>Primești contractul pe e-mail, îl citești și îl semnezi după o scurtă identificare video.</span></li>
+          <li><strong>Virarea banilor</strong>
+              <span>După ce semnează și Sanitas CAR, suma intră în contul indicat în cerere.</span></li>
+        </ol>
+        <div class="form-actions">
+          <button type="button" class="btn btn-primary" id="doneOpenPdf">Vezi cererea în PDF</button>
+          <button type="button" class="btn btn-outline" id="doneNew">Depune altă cerere</button>
+        </div>
+      </section>
+
       <form id="loanForm" class="loan-form" novalidate autocomplete="on">
+
+        <!-- Unde te afli în formular; se bifează pe măsură ce secțiunile sunt complete -->
+        <nav class="form-progress" id="formProgress" aria-label="Progresul completării"></nav>
+
+        <p class="draft-note" id="draftNote" hidden>
+          <span>Am păstrat ce ai completat mai devreme în această filă.</span>
+          <button type="button" class="link-btn" id="draftClear">Șterge tot și ia-o de la capăt</button>
+        </p>
+
+        <!-- Capcană pentru roboți: oamenii nu văd și nu completează acest câmp. -->
+        <div class="hp-field" aria-hidden="true">
+          <label for="website">Nu completa acest câmp</label>
+          <input type="text" id="website" name="website" tabindex="-1" autocomplete="off">
+        </div>
 
         <!-- A. Identitate -->
         <fieldset class="form-block">
@@ -343,7 +372,7 @@
           <div class="summary-grid" id="formSummary">
             <div><span>Sumă solicitată</span><strong id="sumAmount">3.000 lei</strong></div>
             <div><span>Perioadă</span><strong id="sumMonths">12 luni</strong></div>
-            <div><span>Dobândă fixă</span><strong>12% pe an</strong></div>
+            <div><span>Dobândă fixă</span><strong><span data-cfg="rate">12</span>% pe an</strong></div>
             <div><span>Rată lunară</span><strong id="sumRate">266,55 lei</strong></div>
             <div><span>Total de rambursat</span><strong id="sumTotal">3.198,60 lei</strong></div>
             <div class="ratio-tile" id="ratioTile">
@@ -536,6 +565,18 @@
             </div>
 
             <p class="ratio-note" id="gRatioNote" hidden></p>
+
+            <div class="form-field consent consent-inline">
+              <label class="check">
+                <input type="checkbox" id="gInformed" name="gInformed">
+                <span>
+                  Confirm că girantul știe că îi transmit datele către Sanitas CAR, a citit
+                  <a href="confidentialitate.html" target="_blank" rel="noopener">nota de informare</a>
+                  și este de acord să garanteze acest împrumut. <span class="req">*</span>
+                </span>
+              </label>
+              <p class="field-msg" data-msg-for="gInformed"></p>
+            </div>
           </div>
         </details>
 
@@ -543,17 +584,21 @@
           <label class="check">
             <input type="checkbox" id="gdpr" name="gdpr" required>
             <span>
-              Sunt de acord cu prelucrarea datelor mele personale de către Sanitas CAR în scopul
-              analizării prezentei cereri, conform Regulamentului (UE) 2016/679 (GDPR) și
-              statutului Casei de Ajutor Reciproc. <span class="req">*</span>
+              Am citit <a href="confidentialitate.html" target="_blank" rel="noopener">nota de informare
+              privind prelucrarea datelor cu caracter personal</a> și declar că datele din cerere
+              sunt reale. <span class="req">*</span>
             </span>
           </label>
           <p class="field-msg" data-msg-for="gdpr"></p>
+          <p class="consent-why">
+            Datele sunt folosite doar pentru analizarea cererii și pregătirea contractului.
+            Nu le folosim pentru reclame și nu le dăm mai departe în alt scop.
+          </p>
         </div>
 
         <div class="form-actions">
           <button type="submit" class="btn btn-primary btn-lg" id="submitBtn">
-            Trimite cererea și generează PDF
+            Trimite cererea
           </button>
           <button type="button" class="btn btn-outline btn-lg" id="previewBtn">
             Doar previzualizează PDF-ul
@@ -576,9 +621,18 @@
       </div>
     </div>
     <p class="footer-note">
-      Ratele afișate sunt estimative, calculate la dobândă fixă de 12% pe an cu rate lunare egale.
-      Acordarea împrumutului se face conform statutului CAR, după analizarea cererii.
+      Ratele afișate sunt estimative, calculate la dobândă fixă de <span data-cfg="rate">12</span>% pe an
+      (DAE <span data-cfg="apr">12,68</span>%), cu rate lunare egale.
+      <span data-cfg="example">Exemplu: pentru 3.000 lei pe 12 luni plătești 12 rate de 266,55 lei, în total 3.198,60 lei.</span>
+      Acordarea împrumutului se face conform statutului C.A.R., după analizarea cererii.
     </p>
+    <!-- Datele de identificare se completează în assets/js/config.js -->
+    <p class="footer-legal" id="footerLegal" hidden></p>
+    <nav class="footer-links" aria-label="Informații legale">
+      <a href="confidentialitate.html">Notă de informare (GDPR)</a>
+      <a href="https://anpc.ro" target="_blank" rel="noopener noreferrer">ANPC</a>
+      <a href="https://www.dataprotection.ro" target="_blank" rel="noopener noreferrer">ANSPDCP</a>
+    </nav>
   </div>
 </footer>
 
@@ -678,6 +732,7 @@
 
 <!-- jsPDF servit local: pagina funcționează și fără internet -->
 <script src="assets/vendor/jspdf.umd.min.js"></script>
+<script src="assets/js/config.js"></script>
 <script src="assets/js/pdf-assets.js"></script>
 <script src="assets/js/loan-math.js"></script>
 <script src="assets/js/numbers-ro.js"></script>
